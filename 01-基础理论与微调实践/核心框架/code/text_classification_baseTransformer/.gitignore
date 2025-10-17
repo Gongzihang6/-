@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+*.log
+.cache/
+logs/
+outputs/
+ag_news_classifier/
+trainer_state.json
+checkpoint-*/

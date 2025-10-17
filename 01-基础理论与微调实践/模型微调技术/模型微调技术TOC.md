@@ -1,0 +1,7 @@
+- [[Prompt Engineering]]
+- [[LoRA (Low-Rank Adaptation)]]
+- [[Prefix-tuning]]
+- [[P-Tuning]]
+- [[QLoRA]]
+- [[RLHF (基于人类反馈的强化学习)]]
+- [[核心论文《LoRA: Low-Rank Adaptation of LLMs》]]
