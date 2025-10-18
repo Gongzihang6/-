@@ -1,0 +1,6 @@
+torch
+transformers
+datasets
+evaluate
+gradio
+huggingface_hub

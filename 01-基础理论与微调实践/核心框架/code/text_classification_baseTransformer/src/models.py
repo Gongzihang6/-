@@ -8,10 +8,10 @@ def load_tokenizer(model_checkpoint: str):
 
 
 def load_classification_model(
-    model_checkpoint: str,
-    num_labels: int,
-    id2label,
-    label2id,
+    model_checkpoint: str,      # 预训练模型的标识符
+    num_labels: int,            # 分类任务的类别数量
+    id2label: dict[int, str],   # 标签ID到标签名称的映射
+    label2id: dict[str, int],   # 标签名称到标签ID的映射
 ):
     return AutoModelForSequenceClassification.from_pretrained(
         model_checkpoint,

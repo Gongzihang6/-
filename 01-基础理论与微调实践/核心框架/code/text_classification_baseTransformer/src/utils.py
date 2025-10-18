@@ -12,18 +12,19 @@ from pathlib import Path
 import numpy as np
 import torch
 
-
+# 获取当前可用的设备，优先使用GPU
 def get_device() -> torch.device:
     """Return CUDA if available, else CPU."""
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-
+# 获取设备索引，用于transformers pipeline，GPU为0，CPU为-1
 def device_index(device: torch.device) -> int:
     """Return device index for transformers pipeline: 0 for GPU, -1 for CPU."""
     return 0 if device.type == "cuda" else -1
 
-
+# 确保目录存在，如果不存在则创建
 def ensure_dir(path: str | Path) -> None:
+    """Ensure that the directory exists, create it if it doesn't."""
     Path(path).mkdir(parents=True, exist_ok=True)
 
 

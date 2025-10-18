@@ -7,28 +7,29 @@ import os
 from src.utils import get_device, DEFAULT_OUTPUT_DIR
 from src.infer import tokenize_texts, get_model_predictions, post_process_results
 
+os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
 # --- 1. 全局变量和模型加载 ---
 
-# 设备选择
-DEVICE = get_device()
-MODEL = None
-TOKENIZER = None
-ID2LABEL = None
+# 设置全局遍历，用于存储模型、Tokenizer和标签映射，避免每次推理都加载模型
+DEVICE = get_device()   # 获取当前设备（GPU或CPU），优先使用GPU
+MODEL = None            # 模型对象，用于存储加载的模型
+TOKENIZER = None        # Tokenizer对象，用于文本 tokenization
+ID2LABEL = None         # 标签ID到标签名称的映射，用于后处理
 
 def load_model_and_tokenizer(model_path):
     """加载指定路径的模型和Tokenizer"""
-    global MODEL, TOKENIZER, ID2LABEL
+    global MODEL, TOKENIZER, ID2LABEL   # 声明前面设置的全局变量，用于存储加载的模型、Tokenizer和标签映射
     
     if not os.path.exists(model_path):
-        raise FileNotFoundError(f"模型目录不存在: {model_path}。请先运行 classification_pipeline.py --do_train 来训练和保存模型。")
+        raise FileNotFoundError(f"模型目录不存在: {model_path}。请先运行 classification_pipeline.py 来训练和保存模型。")
 
     print(f"--- 从 '{model_path}' 加载模型和Tokenizer ---")
     try:
-        MODEL = AutoModelForSequenceClassification.from_pretrained(model_path)
-        TOKENIZER = AutoTokenizer.from_pretrained(model_path)
-        MODEL.to(DEVICE)
+        MODEL = AutoModelForSequenceClassification.from_pretrained(model_path)  # 会智能从路径下寻找config.json和model.safetensors文件
+        TOKENIZER = AutoTokenizer.from_pretrained(model_path)   # 会智能从路径下寻找tokenizer_config.json和vocab.txt等文件
+        MODEL.to(DEVICE)    # 将模型移动到指定设备（GPU或CPU）
         MODEL.eval()  # 设置为评估模式
-        ID2LABEL = MODEL.config.id2label
+        ID2LABEL = MODEL.config.id2label        # 从模型配置中获取标签ID到标签名称的映射
         print("--- 模型和Tokenizer加载成功 ---")
         return True, f"模型加载成功: {model_path}"
     except Exception as e:
@@ -48,8 +49,8 @@ def classify_text(text):
         return "请输入有效文本。", None
 
     # 手动推理流水线
-    tokenized_inputs = tokenize_texts([text], TOKENIZER)
-    logits = get_model_predictions(tokenized_inputs, MODEL, DEVICE)
+    tokenized_inputs = tokenize_texts(TOKENIZER, [text])
+    logits = get_model_predictions(MODEL, DEVICE, tokenized_inputs)
     
     # 后处理，获取概率和标签
     print("3. 开始结果后处理...")
@@ -72,7 +73,7 @@ def create_gradio_app(initial_model_path):
     创建并返回Gradio应用。
     """
     with gr.Blocks(
-        theme=gr.themes.Soft(
+        theme=gr.themes.Soft(   # 使用Soft主题，自定义颜色方案
             primary_hue="blue", 
             secondary_hue="sky",
             neutral_hue="slate",
@@ -81,7 +82,7 @@ def create_gradio_app(initial_model_path):
         title="文本分类器",
     ) as app:
         
-        gr.Markdown(
+        gr.Markdown(    # 在界面上显示格式化的文本（标题、说明等），支持 Markdown 语法
             """
             # 文本分类器
             欢迎使用基于 Hugging Face Transformers 构建的文本分类器。
@@ -89,10 +90,10 @@ def create_gradio_app(initial_model_path):
             """
         )
 
-        with gr.Row():
+        with gr.Row():  # Row 将其内部组件水平排列，Column 将它们垂直排列。scale 参数可以控制列的相对宽度。
             with gr.Column(scale=2):
                 # 输入组件
-                text_input = gr.Textbox(
+                text_input = gr.Textbox(    # 创建一个多行文本输入框，用于接收用户输入的文本
                     lines=8,
                     label="输入新闻文本",
                     placeholder="例如: 'The new iPhone just launched with a stunning camera and A18 Bionic chip...'",
@@ -106,19 +107,28 @@ def create_gradio_app(initial_model_path):
                 interpretation_output = gr.Markdown("### 置信度分布")
                 confidences_output = gr.Label(label="各类别置信度")
 
-        with gr.Accordion("高级选项与模型管理", open=False):
+        with gr.Accordion("高级选项与模型管理", open=False):    # 创建一个可折叠的手风琴组件，用于放置不常用的“高级选项”，使主界面更简洁
+            # 使用 gr.Row 嵌套 gr.Column 来更精细地控制布局
             with gr.Row():
-                model_path_input = gr.Textbox(
-                    label="模型路径",
-                    value=initial_model_path,
-                    placeholder="输入微调后模型的路径, 例如: ./outputs/ag_news_classifier/best_model",
-                )
-                load_model_btn = gr.Button("加载模型")
+                # 1. 将文本框放在一个占比较大的列中
+                with gr.Column(scale=1):  # scale=4 表示它占据 4/5 的宽度
+                    model_path_input = gr.Textbox(
+                        label="模型路径",
+                        value=initial_model_path,
+                        placeholder="输入微调后模型的路径, 例如: ./outputs/ag_news_classifier/best_model",
+                        lines=4,  # 关键改动(1): 增加文本框的行数来增大高度
+                    )
+                # 2. 将按钮放在一个占比较小的列中
+                with gr.Column(scale=1, min_width=120): # scale=1 表示它占据 1/5 的宽度
+                    load_model_btn = gr.Button(     # 创建一个按钮。variant="primary" 使其样式更醒目。
+                        "加载模型",
+                        size='sm',  # 关键改动(2): 将按钮尺寸设置为 'small'
+                    )
             
             status_output = gr.Markdown(value="*等待加载模型...*")
 
         # --- 4. 事件处理 ---
-        
+        # 定义包装函数。这些函数的作用是适配 Gradio 的事件监听器 `fn` 参数的输入输出格式
         def load_model_wrapper(path):
             """Gradio按钮的包装函数"""
             success, message = load_model_and_tokenizer(path)
@@ -131,14 +141,14 @@ def create_gradio_app(initial_model_path):
 
         # 绑定事件
         load_model_btn.click(
-            fn=load_model_wrapper,
-            inputs=[model_path_input],
+            fn=load_model_wrapper,          # 指定当按钮被点击时，要调用的函数
+            inputs=[model_path_input],      # 指定 `fn` 函数的输入来自于 `model_path_input` 组件的值
             outputs=[status_output]
         )
         
         submit_btn.click(
-            fn=classify_wrapper,
-            inputs=[text_input],
+            fn=classify_wrapper,            # 指定当按钮被点击时，要调用的函数
+            inputs=[text_input],            # 指定 `fn` 函数的输入来自于 `text_input` 组件的值
             outputs=[label_output, confidences_output],
         )
         
@@ -164,6 +174,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--share",
         action="store_true",
+        default=False,
         help="是否创建公开分享链接"
     )
     args = parser.parse_args()
