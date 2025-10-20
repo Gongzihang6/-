@@ -1,6 +1,6 @@
-torch
-transformers
-datasets
-evaluate
-gradio
-huggingface_hub
+datasets==3.6.0
+evaluate==0.4.6
+gradio==5.49.1
+numpy==2.3.4
+torch==2.7.1+cu118
+transformers==4.55.2

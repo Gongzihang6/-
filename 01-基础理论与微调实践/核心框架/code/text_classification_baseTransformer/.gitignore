@@ -3,6 +3,8 @@ __pycache__/
 *.pyo
 *.log
 .cache/
+build/
+dist/
 logs/
 outputs/
 build/

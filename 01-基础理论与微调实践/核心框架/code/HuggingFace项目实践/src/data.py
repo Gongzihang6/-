@@ -1,112 +1,66 @@
-from __future__ import annotations
+"""
+数据处理模块
 
-from typing import Tuple
+该模块负责：
+1. 从Hugging Face Hub加载数据集。
+2. 对数据集进行探索和预处理，包括分词、填充和格式转换。
+"""
+from datasets import load_dataset, DatasetDict
+from transformers import AutoTokenizer
+from . import config
 
-from datasets import load_dataset, DatasetDict, Dataset
 
-
-def _build_synthetic_chinese_sentiment(train_size: int = 6000, test_size: int = 1000, seed: int = 42) -> DatasetDict:
-    """Build a lightweight synthetic Chinese sentiment dataset as a fallback.
-
-    The dataset contains simple templates with POSITIVE/NEGATIVE labels to allow
-    local training when remote dataset cannot be downloaded (e.g., Google Drive blocked).
+def load_and_prepare_data(tokenizer: AutoTokenizer) -> DatasetDict:
     """
-    import random
+    从Hugging Face Hub加载ChnSentiCorp数据集并进行预处理。
 
-    random.seed(seed)
+    步骤:
+    1. 使用 `load_dataset` 从Hub加载 "lansinuote/ChnSentiCorp"。
+    2. 加载指定的分词器。
+    3. 定义一个预处理函数，用于对文本进行分词、截断和填充。
+    4. 使用 `.map()` 方法将预处理函数并行应用于整个数据集。
+    5. 移除原始的'text'列，并将'label'列重命名为'labels'以适应模型输入。
+    6. 将数据集格式设置为PyTorch张量。
 
-    nouns = [
-        "餐厅", "酒店", "手机", "服务", "物流", "客服", "质量", "体验", "价格", "性能",
-        "外观", "设计", "功能", "电影", "书籍", "课程", "软件", "APP", "耳机", "电脑",
-    ]
-    aspects = [
-        "菜品", "服务", "速度", "质量", "体验", "价格", "性能", "外观", "设计", "功能",
-    ]
-    pos_adj = [
-        "棒", "好吃", "舒服", "满意", "友好", "便宜", "值得", "喜欢", "精彩", "推荐",
-        "出色", "优质", "愉快", "开心", "惊喜", "高效", "实用", "美观", "清晰", "可靠",
-    ]
-    neg_adj = [
-        "差", "难吃", "糟糕", "失望", "粗鲁", "昂贵", "不值", "讨厌", "糟透", "不推荐",
-        "低质", "糟心", "难受", "抱怨", "低效", "鸡肋", "丑", "模糊", "迟缓", "不满意",
-    ]
+    Args:
+        tokenizer (AutoTokenizer): 用于预处理的分词器，通常与模型检查点一致。
 
-    positive_templates = [
-        "这家{noun}的{aspect}很{adj}！",
-        "总体来说，{noun}非常{adj}。",
-        "太{adj}了，{noun}值得推荐。",
-        "{noun}的{aspect}让人感觉很{adj}。",
-        "这款{noun}的{aspect}表现{adj}，让我很满意。",
-    ]
-    negative_templates = [
-        "这家{noun}的{aspect}很{adj}。",
-        "总体来说，{noun}非常{adj}。",
-        "太{adj}了，{noun}不值得购买。",
-        "{noun}的{aspect}让人感觉很{adj}。",
-        "这款{noun}的{aspect}表现{adj}，让我很失望。",
-    ]
-
-    def gen_example(label: int) -> dict:
-        noun = random.choice(nouns)
-        aspect = random.choice(aspects)
-        if label == 1:
-            adj = random.choice(pos_adj)
-            text = random.choice(positive_templates).format(noun=noun, aspect=aspect, adj=adj)
-        else:
-            adj = random.choice(neg_adj)
-            text = random.choice(negative_templates).format(noun=noun, aspect=aspect, adj=adj)
-        return {"text": text, "label": label}
-
-    def build_split(size: int) -> list:
-        return [gen_example(1 if i % 2 == 0 else 0) for i in range(size)]
-
-    train_list = build_split(train_size)
-    test_list = build_split(test_size)
-
-    return DatasetDict({
-        "train": Dataset.from_list(train_list),
-        "test": Dataset.from_list(test_list),
-    })
-
-
-def load_chnsenticorp() -> DatasetDict:
-    """Load ChnSentiCorp with robust fallback.
-
-    Tries to load `seamew/ChnSentiCorp` (requires `trust_remote_code=True`).
-    If it fails due to remote code or network restrictions (e.g., Google Drive blocked),
-    falls back to a synthetic locally generated dataset to keep the workflow unblocked.
+    Returns:
+        DatasetDict: 经过预处理并准备好用于训练和评估的数据集。
     """
-    try:
-        return load_dataset("seamew/ChnSentiCorp", trust_remote_code=True)
-    except Exception as e:
-        print(f"加载 seamew/ChnSentiCorp 失败，使用合成数据回退。错误: {e}")
-        return _build_synthetic_chinese_sentiment()
+    # 1. 从Hub加载数据集
+    print("--- 正在从Hugging Face Hub加载数据集... ---")
+    dataset = load_dataset(config.DATASET_NAME)
+    print("--- 数据集结构 ---")
+    print(dataset)
+    print("\n--- 训练集示例 ---")
+    print(dataset['train'][:5])
 
-
-def id2label_label2id_binary() -> Tuple[dict, dict]:
-    """Return a stable binary label mapping.
-
-    0 -> NEGATIVE, 1 -> POSITIVE
-    """
-    id2label = {0: "NEGATIVE", 1: "POSITIVE"}
-    label2id = {v: k for k, v in id2label.items()}
-    return id2label, label2id
-
-
-def preprocess_function(tokenizer):
-    def _fn(examples):
+    # 2. 编写预处理函数
+    def preprocess_function(examples):
         return tokenizer(
-            examples["text"],
+            examples[config.TEXT_COLUMN],
             truncation=True,
-            padding="max_length",
-            max_length=128,
+            padding='max_length',
+            max_length=config.MAX_LENGTH
         )
 
-    return _fn
+    # 4. 使用 .map() 应用预处理
+    print("\n--- 正在预处理数据集... ---")
+    # .map() 的第一个参数必须是一个 "可调用对象" (callable)，
+    # 通俗地说，它期待的是一个函数名（或函数定义），而不是调用该函数后得到的 结果。
+    tokenized_datasets = dataset.map(preprocess_function, batched=True)
 
+    # 5. 移除和重命名列
+    # 此时，原始的 text 列（原始字符串）已经不再需要了。
+    # 模型只需要 input_ids, attention_mask 和 labels。移除它可以使数据集更整洁，并节省一点空间。
+    tokenized_datasets = tokenized_datasets.remove_columns([config.TEXT_COLUMN])
+    tokenized_datasets = tokenized_datasets.rename_column(config.LABEL_COLUMN, 'labels')
 
-def tokenize_dataset(ds: DatasetDict, tokenizer) -> DatasetDict:
-    tokenized = ds.map(preprocess_function(tokenizer), batched=True)
-    tokenized = tokenized.remove_columns(["text"])  # remove raw text
-    tokenized = tokenized.rename_column("label", "labels")  # trainer expects 'labels'
-    return tokenized
+    # 6. 设置为PyTorch张量格式
+    # 默认情况下，datasets 库（基于 Apache Arrow）在被索引时返回的是 Python 的基本类型（如 list, int）
+    # 这使得数据集可以直接被 PyTorch 的 DataLoader 使用，DataLoader 在构建批次 (batch) 时会自动将这些张量堆叠 (stack) 起来，形成模型所需的批处理张量。
+    tokenized_datasets.set_format('torch')
+
+    print("--- 预处理完成 ---")
+    return tokenized_datasets

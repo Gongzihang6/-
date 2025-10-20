@@ -1,49 +1,54 @@
+"""
+Gradio 应用模块
+
+该模块使用 Gradio 创建一个 Web 界面，用于与微调后的情感分析模型进行交互。
+"""
 import gradio as gr
-from transformers import pipeline
-from pathlib import Path
-from typing import Optional
+import src.config as config
+from src.predict import predict_sentiment
+import os
+os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"    # 禁用 Gradio 分析，以防止发送匿名使用数据
+def sentiment_analysis_interface(text):
+    """
+    Gradio界面的主函数，接收文本输入并返回情感分析结果。
 
+    Args:
+        text (str): 用户输入的文本。
 
-DEFAULT_MODEL_PATH = Path("outputs/sentiment_bert_chn/best_model")
+    Returns:
+        tuple: 包含情感标签和置信度分数的元组。
+    """
+    # 调用我们重构后的预测函数
+    result = predict_sentiment(text)
+    
+    if "error" in result:
+        return result["error"], 0.0
 
+    label = result["label"]
+    score = result["score"]
+    
+    return label, score
 
-def make_classifier(model_path: Optional[str] = None):
-    path = Path(model_path) if model_path else DEFAULT_MODEL_PATH
-    return pipeline("sentiment-analysis", model=str(path))
+# 创建 Gradio 界面
+iface = gr.Interface(
+    fn=sentiment_analysis_interface,
+    inputs=gr.Textbox(lines=5, label="输入中文文本", placeholder="在这里输入您想要分析情感的句子..."),
+    outputs=[
+        gr.Label(label="情感标签"),
+        gr.Number(label="置信度分数")
+    ],
+    title=config.GRADIO_APP_TITLE,
+    description=config.GRADIO_APP_DESCRIPTION,
+    examples=config.GRADIO_APP_EXAMPLES
+)
 
+def launch_app():
+    """
+    启动 Gradio 应用。
+    """
+    print("--- 正在启动 Gradio 应用... ---")
+    # 启动应用，并设置为可公开访问
+    iface.launch(server_name="0.0.0.0", server_port=config.GRADIO_SERVER_PORT, share=True)
 
-classifier = make_classifier()
-
-
-def predict_sentiment(text: str) -> dict:
-    if not text.strip():
-        return {"ERROR": 0.0}
-    result = classifier([text])[0]
-    # 返回标签与置信度
-    return {result["label"]: float(result["score"])}
-
-
-def reload_model(model_path: str):
-    global classifier
-    classifier = make_classifier(model_path)
-    return f"模型已加载：{model_path}" if model_path else f"模型已加载：{DEFAULT_MODEL_PATH}"
-
-
-with gr.Blocks(theme=gr.themes.Soft()) as demo:
-    gr.Markdown("# 中文电商评论情感分析器\n输入一段中文文本，模型将预测其情感倾向（POSITIVE/NEGATIVE）。")
-
-    with gr.Row():
-        inp = gr.Textbox(lines=3, label="输入文本", placeholder="在这里输入中文评论...")
-        out = gr.Label(num_top_classes=2, label="预测结果与置信度")
-
-    btn = gr.Button("预测")
-    btn.click(predict_sentiment, inputs=inp, outputs=out)
-
-    with gr.Accordion("高级选项", open=False):
-        model_path_tb = gr.Textbox(value=str(DEFAULT_MODEL_PATH), label="模型路径")
-        status = gr.Textbox(label="模型加载状态", interactive=False)
-        load_btn = gr.Button("加载模型")
-        load_btn.click(reload_model, inputs=model_path_tb, outputs=status)
-
-if __name__ == "__main__":
-    demo.launch(server_port=7861)
+if __name__ == '__main__':
+    launch_app()
